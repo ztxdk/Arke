@@ -22,7 +22,14 @@ Open **Settings → Browsing → Folder pictures** to turn previews on or off. *
 
 ![Browsing settings with Folder pictures enabled, Picture size set to 1.31 and Back picture spread set to 0.64](.github/assets/folder-pictures-settings.jpg)
 
-Arke reuses selected thumbnails when you adjust the layout and can process up to eight folders in parallel. If a folder still shows the previous layout, navigate to another folder and back.
+Arke reuses selected thumbnails when you adjust the layout and can process up to eight folders in parallel. When a folder changes, Arke checks its contents again so removing the last photo also removes it from the icon. If a folder still shows the previous layout after adjusting the sliders, navigate to another folder and back.
+
+### Automatic Photo wall and mouse navigation
+
+Both options are on by default. You can turn either one off independently in **Settings → Browsing**.
+
+- **Open picture-only folders in Photo wall** (Shown items): Open a folder with one or more pictures and no other visible items to see the photos in a grid. Videos, documents and subfolders prevent the automatic switch. Saved folder views take priority, and browsing in Columns stays in Columns.
+- **Keep the mouse Back button in the current tab** (Clicking and navigating): After switching tabs, press the mouse Back button to return to the previous location in the active tab. If the tab has no history, the button takes you to the parent folder. Keyboard shortcuts and the toolbar still follow your usual navigation settings.
 
 > **Downloads:** The release badges and download links below point to the original Arke project. Those builds do not include this fork’s changes.
 

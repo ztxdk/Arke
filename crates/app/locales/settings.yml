@@ -3929,6 +3929,14 @@ settings.show_extensions:
   uk: Показувати розширення імен файлів
   sk: Zobraziť prípony názvov súborov
   cs: Zobrazit přípony názvů souborů
+settings.auto_photo_wall:
+  en: Open picture-only folders in Photo wall
+settings.auto_photo_wall_desc:
+  en: Use Photo wall when all visible items are pictures. Saved folder views take priority.
+settings.mouse_back_in_tab:
+  en: Keep the mouse Back button in the current tab
+settings.mouse_back_in_tab_desc:
+  en: Go back in this tab. If there is no history, go up one folder.
 settings.folder_pictures:
   en: Folder pictures
 settings.folder_pictures_desc:

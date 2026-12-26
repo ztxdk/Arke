@@ -851,6 +851,47 @@ fn a_checked_folder_wins_over_downloads_and_picture_folders(cx: &mut TestAppCont
     );
 }
 
+#[gpui::test]
+fn auto_photo_wall_only_for_picture_folders(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\empty", vec![]);
+    fs.insert_dir(r"C:\images", vec![file("a.JPG", 10), file("b.png", 10)]);
+    fs.insert_dir(r"C:\mixed", vec![file("a.jpg", 10), file("b.mp4", 10)]);
+    fs.insert_dir(r"C:\nested", vec![file("a.jpg", 10), dir("sub")]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\empty");
+    wait_until(cx, &view, "empty", loaded(r"C:\empty"));
+    assert_eq!(view_mode(&view, cx), ViewMode::Details);
+    go(&view, cx, r"C:\images");
+    assert_eq!(view_mode(&view, cx), ViewMode::Photos);
+    assert_eq!(remembered(cx, r"C:\images"), None);
+    for path in [r"C:\mixed", r"C:\nested"] {
+        go(&view, cx, path);
+        assert_eq!(view_mode(&view, cx), ViewMode::Details);
+    }
+    change_settings(cx, |s| s.auto_photo_wall = false);
+    go(&view, cx, r"C:\images");
+    assert_eq!(view_mode(&view, cx), ViewMode::Details);
+    change_settings(cx, |s| s.auto_photo_wall = true);
+    cx.simulate_keystrokes("ctrl-shift-2");
+    go(&view, cx, r"C:\empty");
+    go(&view, cx, r"C:\images");
+    assert_eq!(view_mode(&view, cx), ViewMode::Icons, "saved choice wins");
+}
+
+#[gpui::test]
+fn auto_photo_wall_restores_tab_view_without_memory(cx: &mut TestAppContext) {
+    let fs = two_folders();
+    fs.insert_dir(r"C:\single", vec![file("photo.jpg", 10)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\a");
+    wait_until(cx, &view, "a", loaded(r"C:\a"));
+    change_settings(cx, |s| s.remember_folder_views = false);
+    cx.simulate_keystrokes("ctrl-shift-2");
+    go(&view, cx, r"C:\single");
+    assert_eq!(view_mode(&view, cx), ViewMode::Photos);
+    go(&view, cx, r"C:\b");
+    assert_eq!(view_mode(&view, cx), ViewMode::Icons);
+}
+
 /// #916: a folder that is mostly pictures and videos opens in Icons when nothing of its own is
 /// remembered there, decided from its listing and recorded nowhere. A view picked there wins, and
 /// other folders keep the defaults.

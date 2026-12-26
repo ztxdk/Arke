@@ -813,6 +813,14 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .holds(plain!(folder_picture_spread, |s| Cow::Owned(format!("{:.2}", s.folder_picture_spread)))),
     Row::new(
+        (P::Browsing, G::Shown, 64),
+        "auto-photo-wall",
+        "settings.auto_photo_wall",
+        files::auto_photo_wall,
+    )
+    .words(&["automatic", "images", "gallery"])
+    .holds(on_off!(auto_photo_wall)),
+    Row::new(
         (P::Browsing, G::Shown, 65),
         "status-marks",
         "settings.status_marks",
@@ -901,6 +909,15 @@ pub(super) static ROWS: &[Row] = &[
         &files::nav_scope_options(),
         &s.nav_scope
     ))),
+    Row::new(
+        (P::Browsing, G::Clicking, 65),
+        "mouse-back-in-tab",
+        "settings.mouse_back_in_tab",
+        files::mouse_back_in_tab,
+    )
+    .sub()
+    .words(&["history", "previous folder"])
+    .holds(on_off!(mouse_back_in_tab)),
     Row::new(
         (P::Browsing, G::Clicking, 70),
         "swipe-nav",

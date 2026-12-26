@@ -684,6 +684,20 @@ impl Explorer {
             }
     }
 
+    /// A one-step history jump updates the window timeline without following a tab switch.
+    pub(crate) fn mouse_back_in_tab(&mut self, cx: &mut Context<Self>) {
+        if self.locked || self.go_to_history(true, 1, cx) || self.page.is_some() {
+            return;
+        }
+        if let Some(here) = self.display_path()
+            && let Some(parent) = arke_core::path::parent(here)
+        {
+            let child = arke_core::path::leaf_name(here).map(Arc::from);
+            // Going up with an empty history must not put the child back on the Back stack.
+            self.navigate_selecting(parent, NavKind::Back, child, cx);
+        }
+    }
+
     pub(crate) fn go_back(&mut self, _: &GoBack, _: &mut Window, cx: &mut Context<Self>) {
         if !self.locked {
             self.step_history(NavKind::Back, cx);

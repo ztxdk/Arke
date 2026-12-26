@@ -1255,6 +1255,8 @@ pub(crate) struct Settings {
     pub(crate) show_thumbnails: bool,
     /// The folder's pictures on its icon in the icons view and in the photo wall's folder tiles.
     pub(crate) folder_pictures: bool,
+    /// Open folders containing only images in Photo wall unless a view was saved.
+    pub(crate) auto_photo_wall: bool,
     /// How large the prints on a folder's icon are: 0.5 to 1.25 of the tuck they are drawn at.
     pub(crate) folder_picture_size: f32,
     /// How far the print behind the first is laid out: 0 right behind it, 1 the tuck's own offset,
@@ -1301,6 +1303,8 @@ pub(crate) struct Settings {
     pub(crate) single_window: bool,
     /// What back and forward move through.
     pub(crate) nav_scope: NavScope,
+    /// Keep the mouse Back button in the current tab regardless of the window timeline.
+    pub(crate) mouse_back_in_tab: bool,
     /// A two-finger swipe left or right on a precision touchpad goes back or forward (#70).
     pub(crate) swipe_nav: bool,
     /// Same-drive Recycle Bin moves done directly instead of through the Windows
@@ -1599,6 +1603,7 @@ impl Default for Settings {
             show_extensions: true,
             show_thumbnails: true,
             folder_pictures: true,
+            auto_photo_wall: true,
             folder_picture_size: 1.,
             folder_picture_spread: 1.,
             network_thumbnails: true,
@@ -1617,6 +1622,7 @@ impl Default for Settings {
             win_e_opens_arke: false,
             single_window: true,
             nav_scope: NavScope::AcrossTabs,
+            mouse_back_in_tab: true,
             swipe_nav: true,
             fast_recycle: true,
             fast_copy: true,

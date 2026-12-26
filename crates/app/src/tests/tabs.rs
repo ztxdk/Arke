@@ -2158,6 +2158,31 @@ fn four_folders() -> Arc<FakeFs> {
 }
 
 #[gpui::test]
+fn mouse_back_ignores_tab_switches_and_falls_back_to_parent(cx: &mut TestAppContext) {
+    let fs = four_folders();
+    fs.insert_dir(r"C:\", vec![dir("a"), dir("b"), dir("c"), dir("d")]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let (_, b) = two_tabs_with_history(&ws, cx);
+    cx.simulate_keystrokes("ctrl-1 ctrl-2");
+    cx.run_until_parked();
+    mouse_step(cx, true);
+    wait_until(cx, &b, "previous folder in B", loaded(r"C:\c"));
+    assert_eq!(active(&ws, cx), 1);
+    mouse_step(cx, true);
+    wait_until(cx, &b, "parent of c", loaded(r"C:\"));
+    mouse_step(cx, true);
+    assert_eq!(active(&ws, cx), 1);
+    assert_eq!(at(&b, cx), Some(p(r"C:\")));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.mouse_back_in_tab = false, cx);
+        });
+    });
+    mouse_step(cx, true);
+    assert_eq!(active(&ws, cx), 0);
+}
+
+#[gpui::test]
 fn back_crosses_tabs_in_the_order_you_went_and_forward_retraces_it(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace(cx, four_folders(), r"C:\a");
     let (a, b) = two_tabs_with_history(&ws, cx);

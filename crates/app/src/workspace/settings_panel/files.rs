@@ -146,6 +146,15 @@ fn thumbnail_controls(s: &Settings, cx: &mut Context<SettingsPanel>) -> AnyEleme
 }
 
 on_off_row!(
+    auto_photo_wall,
+    Icon::Image,
+    t!("settings.auto_photo_wall"),
+    Some(t!("settings.auto_photo_wall_desc")),
+    "auto-photo-wall",
+    auto_photo_wall
+);
+
+on_off_row!(
     folder_pictures,
     Icon::Folder,
     t!("settings.folder_pictures"),
@@ -308,6 +317,14 @@ pub(super) fn nav_scope(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElem
         ),
     )
 }
+
+on_off_line!(
+    mouse_back_in_tab,
+    t!("settings.mouse_back_in_tab"),
+    Some(t!("settings.mouse_back_in_tab_desc")),
+    "mouse-back-in-tab",
+    mouse_back_in_tab
+);
 
 on_off_line!(
     swipe_nav,

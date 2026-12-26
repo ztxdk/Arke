@@ -307,6 +307,13 @@ impl Render for Workspace {
                     return;
                 }
                 let back = direction == gpui::NavigationDirection::Back;
+                if back && SettingsStore::global(cx).read(cx).settings.mouse_back_in_tab {
+                    if this.page_focus(cx).is_none() {
+                        cx.stop_propagation();
+                        this.active_view().update(cx, |e, cx| e.mouse_back_in_tab(cx));
+                    }
+                    return;
+                }
                 if Self::across_tabs(cx) {
                     cx.stop_propagation();
                     this.step_timeline(back, window, cx);

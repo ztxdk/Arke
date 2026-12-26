@@ -42,7 +42,7 @@ use super::groups::Grouping;
 use super::{Explorer, IconSize, ViewMode};
 use crate::folder_views::{FolderView, FolderViewStore, Picked, folder_key};
 use crate::prefs::FolderColumns;
-use crate::settings::{FolderOrder, Settings};
+use crate::settings::{FolderOrder, Settings, SettingsStore};
 use crate::shell::{KnownFolder, PlaceKind, Shell};
 
 /// What a tab showed before a navigation applied the target's view, to put back if the target
@@ -54,7 +54,7 @@ struct Before {
     icons: IconSize,
     applied: bool,
     downloads: bool,
-    media: bool,
+    media: Option<ViewMode>,
     picked: Picked,
     own: Picked,
 }
@@ -97,10 +97,9 @@ pub(super) struct State {
     applied: bool,
     /// The current sort is the Downloads default (newest first): nothing remembered or picked
     downloads: bool,
-    /// The folder shows in icons because it is mostly pictures and videos (#916)
-    media: bool,
-    /// The listing of the folder being opened is still to say whether it is mostly pictures and
-    /// videos: nothing of its own was remembered and it would open in Details
+    /// The view before an automatic switch to Icons or Photo wall.
+    media: Option<ViewMode>,
+    /// Check the completed listing once, unless a saved or manual view takes precedence.
     media_check: bool,
     /// `FolderViewStore::resets` last seen
     resets: u64,
@@ -126,7 +125,7 @@ impl State {
             enabled,
             applied: false,
             downloads: false,
-            media: false,
+            media: None,
             media_check: false,
             resets: store.resets(),
             loaded: store.loaded(),
@@ -255,6 +254,13 @@ impl Explorer {
 
     fn apply_folder_view(&mut self, target: &Path, cx: &mut Context<Self>) {
         if !self.folder_view.enabled {
+            if let Some(previous) = self.folder_view.media.take()
+                && self.view_mode == ViewMode::Photos
+            {
+                self.set_view_mode(previous, cx);
+            }
+            self.folder_view.media_check =
+                self.bench.is_none() && self.view_mode != ViewMode::Columns;
             return;
         }
         let resolved = FolderViewStore::global(cx).update(cx, |s, _| s.resolve(target));
@@ -302,8 +308,8 @@ impl Explorer {
         let state = &mut self.folder_view;
         state.applied = resolved.is_some();
         state.downloads = downloads;
-        state.media = false;
-        state.media_check = resolved.is_none() && view == ViewMode::Details;
+        state.media = None;
+        state.media_check = resolved.is_none() && view != ViewMode::Columns;
         state.picked = picked;
         state.own = picked;
         (sort, view, icons)
@@ -380,9 +386,7 @@ impl Explorer {
         }
     }
 
-    /// The listing of the folder shown is complete: one opened with nothing remembered for it,
-    /// that would show in Details, shows in Icons when it is mostly pictures and videos (#916).
-    /// Decided once per opening, from the listing already in hand.
+    /// Decide once per opening, from the completed listing already in hand.
     pub(super) fn folder_view_on_listed(&mut self, cx: &mut Context<Self>) {
         if !self.folder_view.media_check || self.pending.is_some() {
             return;
@@ -391,20 +395,34 @@ impl Explorer {
             return;
         };
         self.folder_view.media_check = false;
-        if !self.folder_view.enabled
-            || self.search.mode
-            || self.view_mode != ViewMode::Details
-            || !arke_core::filetype::mostly_media(&model.entries)
-        {
+        if self.search.mode || matches!(self.view_mode, ViewMode::Columns | ViewMode::Photos) {
             return;
         }
-        self.folder_view.media = true;
-        self.set_view_mode(ViewMode::Icons, cx);
+        use arke_core::filetype::{FileKind, file_kind, mostly_media};
+        let mode = if SettingsStore::global(cx).read(cx).settings.auto_photo_wall
+            && !model.entries.is_empty()
+            && model.entries.iter().all(|e| file_kind(e) == FileKind::Image)
+        {
+            ViewMode::Photos
+        } else if self.folder_view.enabled
+            && self.view_mode == ViewMode::Details
+            && mostly_media(&model.entries)
+        {
+            ViewMode::Icons
+        } else {
+            return;
+        };
+        self.folder_view.media = Some(self.view_mode);
+        self.set_view_mode(mode, cx);
     }
 
     /// The user picked a view or sort: remember it for the folder shown.
     pub(super) fn remember_folder_view(&mut self, cx: &mut Context<Self>) {
-        if !self.folder_view.enabled || self.search.mode {
+        if self.search.mode {
+            return;
+        }
+        self.folder_view.media_check = false;
+        if !self.folder_view.enabled {
             return;
         }
         // Picked while a folder is still opening: it's meant for that folder
@@ -418,8 +436,7 @@ impl Explorer {
         };
         self.folder_view.applied = true;
         self.folder_view.downloads = false;
-        self.folder_view.media = false;
-        self.folder_view.media_check = false;
+        self.folder_view.media = None;
         let view = FolderView {
             view: self.view_mode,
             icons: self.icons.size,
@@ -540,7 +557,6 @@ impl Explorer {
             // Off: back to a view of the tab's own, nothing is "remembered" anymore
             self.folder_view.applied &= enabled;
             self.folder_view.downloads &= enabled;
-            self.folder_view.media &= enabled;
             if !enabled {
                 // The columns were the folder's; off, there are only the app-wide ones
                 self.folder_view.picked.columns = None;
@@ -554,9 +570,9 @@ impl Explorer {
         let state = &self.folder_view;
         match (state.enabled, state.applied) {
             (false, _) => DefaultsPolicy::FollowUnchanged,
-            (true, false) if state.downloads && state.media => DefaultsPolicy::Keep,
+            (true, false) if state.downloads && state.media.is_some() => DefaultsPolicy::Keep,
             (true, false) if state.downloads => DefaultsPolicy::KeepSort,
-            (true, false) if state.media => DefaultsPolicy::KeepView,
+            (true, false) if state.media.is_some() => DefaultsPolicy::KeepView,
             (true, false) => DefaultsPolicy::Follow,
             (true, true) => DefaultsPolicy::Keep,
         }
@@ -577,7 +593,7 @@ impl Explorer {
             let picked = self.folder_view.picked != Picked::default();
             if self.folder_view.applied || (self.folder_view.enabled && picked) {
                 self.folder_view.applied = false;
-                self.folder_view.media = false;
+                self.folder_view.media = None;
                 if self.folder_view.enabled {
                     self.folder_view.picked = Picked::default();
                     self.folder_view.own = Picked::default();
