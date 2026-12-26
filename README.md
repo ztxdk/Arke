@@ -9,11 +9,20 @@ GPU-rendered, written in Rust, one small exe.</p>
 
 [ztxdk/Arke](https://github.com/ztxdk/Arke) is an unofficial fork of [Koimsurai/Arke](https://github.com/Koimsurai/Arke) focused on making photo folders easier to identify at a glance.
 
-- **Icons view:** Larger previews cover more of each folder icon. Thin dark borders and rounded corners help separate overlapping pictures.
-- **Photo wall:** Pictures fill more of the tile, with a smaller folder icon near the bottom. Folder names appear in white with a black outline so they stay readable against bright photos.
-- **Preview loading:** Arke reuses selected thumbnails when you adjust the layout and can process up to eight folders in parallel.
+### Folder previews
 
-Open **Settings → Browsing → Folder pictures** to turn previews on or off. **Picture size** changes the scale of the pictures. **Back picture spread** controls how far the rear pictures extend to either side. If a folder still shows the previous layout, navigate to another folder and back.
+| Icons view | Photo wall |
+| :--- | :--- |
+| [![DCIM folders with large, rounded photo previews on their icons](.github/assets/folder-pictures-icons.jpg)](.github/assets/folder-pictures-icons.jpg) | [![Four photo tiles with small folder icons and outlined folder names](.github/assets/folder-pictures-photo-wall.jpg)](.github/assets/folder-pictures-photo-wall.jpg) |
+| Larger previews cover more of each folder icon. Thin dark borders and rounded corners separate overlapping pictures. | A small folder icon sits near the bottom of each preview. White lettering with a black outline keeps folder names readable against bright photos. |
+
+### Customize folder pictures
+
+Open **Settings → Browsing → Folder pictures** to turn previews on or off. **Picture size** changes the scale of the pictures. **Back picture spread** controls how far the rear pictures extend to either side.
+
+![Browsing settings with Folder pictures enabled, Picture size set to 1.31 and Back picture spread set to 0.64](.github/assets/folder-pictures-settings.jpg)
+
+Arke reuses selected thumbnails when you adjust the layout and can process up to eight folders in parallel. If a folder still shows the previous layout, navigate to another folder and back.
 
 > **Downloads:** The release badges and download links below point to the original Arke project. Those builds do not include this fork’s changes.
 
