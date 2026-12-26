@@ -2088,6 +2088,14 @@ fn a_changed_folder_gets_its_picture(cx: &mut TestAppContext) {
         view.update(cx, |v, cx| v.media.read(cx).loaded()) == expected
     });
     assert_eq!(picture_reads("C:\\change324").len(), 2, "read again once");
+
+    // Removing the last photo must read the now-empty folder instead of reusing a.png.
+    fs.insert_dir(r"C:\change324\Trip", vec![]);
+    fs.add_entry(Path::new(r"C:\change324"), picture_folder("Trip", 3));
+    fs.emit_changed(Path::new(r"C:\change324"), &["Trip"]);
+    draw_until(cx, "read the emptied folder", |_| {
+        picture_reads(r"C:\change324").len() == 3
+    });
 }
 
 /// #280: Arke's own type icons wear the icon of their default app in a corner, asked once per

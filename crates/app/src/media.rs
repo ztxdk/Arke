@@ -547,7 +547,7 @@ const DEVICE_PX: u32 = 384;
 /// has images only Windows decodes, where that type was shown (#2868); 4 makes the prints bigger,
 /// filling more of the folder's icon; 5 draws them over the front flap, the front one filling it;
 /// 6 gives them a thin dark edge.
-const FOLDER_PICTURES_LAYOUT: u64 = 6;
+const FOLDER_PICTURES_LAYOUT: u64 = 7;
 
 /// The print layout the settings ask for (size and spread), read by the loader and the cache key:
 /// the settings write it when they change, and the key carries it, so a picture kept under an
@@ -1198,19 +1198,27 @@ fn folder_pictures(
     shell: &dyn crate::shell::Shell,
     svg: &gpui::SvgRenderer,
     turns: &DiskTurns,
-    dir: &Path,
-    px: u32,
+    key: &MediaKey,
 ) -> Option<Thumbnail> {
-    #[cfg(test)]
-    FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
-    // The picked pictures are kept per folder and size, so changing the print layout (the size and
-    // spread sliders) only re-runs the cheap compose instead of reading the folder and its
-    // thumbnails again.
-    let cached = PICKED.lock().ok().and_then(|held| held.get(&(dir.to_path_buf(), px)).cloned());
+    let (dir, px) = (key.path.as_path(), key.px);
+    // Reuse pictures across layout changes only while the folder version is known and unchanged.
+    let slot = (key.path.clone(), px);
+    let cached = {
+        let mut held = PICKED.lock();
+        match held.get(&slot) {
+            Some((modified, photos)) if Some(*modified) == key.modified => Some(Arc::clone(photos)),
+            _ => {
+                held.remove(&slot);
+                None
+            }
+        }
+    };
     let mut typed: Option<arke_core::entry::Entry> = None;
     let photos = match cached {
         Some(photos) => photos,
         None => {
+            #[cfg(test)]
+            FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
             let listing = fs.read_dir(dir).ok()?;
             let mut photos = Vec::new();
             let inside = arke_core::folder_pictures::Inside::of(listing);
@@ -1258,8 +1266,13 @@ fn folder_pictures(
                 });
                 photos.extend(photo);
             }
-            if let Ok(mut held) = PICKED.lock() {
-                held.insert((dir.to_path_buf(), px), photos.clone());
+            let photos: Arc<[Thumbnail]> = photos.into();
+            if let Some(modified) = key.modified.filter(|_| !photos.is_empty()) {
+                let mut held = PICKED.lock();
+                if held.len() >= 128 {
+                    held.clear();
+                }
+                held.insert(slot, (modified, Arc::clone(&photos)));
             }
             typed = inside.typed().cloned();
             if tried > 0 && photos.is_empty() && FOLDER_PICTURES_LOGGED.first(&dir.to_string_lossy()) {
@@ -1283,8 +1296,8 @@ fn folder_pictures(
 static FOLDER_PICTURES_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// The pictures picked for a folder at a size, kept so a print-layout change only re-composes.
-static PICKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u32), Vec<arke_core::thumbs::Thumbnail>>>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+type PickedPictures = HashMap<(PathBuf, u32), (SystemTime, Arc<[Thumbnail]>)>;
+static PICKED: LazyLock<Mutex<PickedPictures>> = LazyLock::new(Mutex::default);
 
 /// The default apps' icons read this run, by extension and the size asked (#280), for the system
 /// icon loader alone: a badge evicted with the decoded pictures and wanted again is taken from
@@ -1905,7 +1918,7 @@ impl MediaStore {
             Loader::new("folder-pictures", 8, move |key: &MediaKey| {
                 let thumb = thumb_cache().load(&key.thumb_key(), || {
                     let (fs, shell) = (fs.as_ref(), shell.as_ref());
-                    folder_pictures(fs, shell, &svg, &turns, &key.path, key.px)
+                    folder_pictures(fs, shell, &svg, &turns, key)
                 });
                 if thumb.is_none() {
                     remember_no_preview(key);
