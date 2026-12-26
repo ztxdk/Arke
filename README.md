@@ -5,6 +5,18 @@
 <p align="center"><b>A file explorer for Windows that never freezes.</b><br>
 GPU-rendered, written in Rust, one small exe.</p>
 
+## What’s different in this fork?
+
+[ztxdk/Arke](https://github.com/ztxdk/Arke) is an unofficial fork of [Koimsurai/Arke](https://github.com/Koimsurai/Arke) focused on making photo folders easier to identify at a glance.
+
+- **Icons view:** Larger previews cover more of each folder icon. Thin dark borders and rounded corners help separate overlapping pictures.
+- **Photo wall:** Pictures fill more of the tile, with a smaller folder icon near the bottom. Folder names appear in white with a black outline so they stay readable against bright photos.
+- **Preview loading:** Arke reuses selected thumbnails when you adjust the layout and can process up to eight folders in parallel.
+
+Open **Settings → Browsing → Folder pictures** to turn previews on or off. **Picture size** changes the scale of the pictures. **Back picture spread** controls how far the rear pictures extend to either side. If a folder still shows the previous layout, navigate to another folder and back.
+
+> **Downloads:** The release badges and download links below point to the original Arke project. Those builds do not include this fork’s changes.
+
 <p align="center">
   <a href="https://github.com/Koimsurai/Arke/releases"><img src="https://img.shields.io/github/v/release/Koimsurai/Arke?label=version&color=c2410c" alt="Latest release"></a>
   <a href="https://github.com/Koimsurai/Arke/stargazers"><img src="https://img.shields.io/github/stars/Koimsurai/Arke?style=flat&label=stars&color=c2410c" alt="GitHub stars"></a>
