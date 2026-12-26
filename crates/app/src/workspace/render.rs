@@ -308,7 +308,9 @@ impl Render for Workspace {
                 }
                 let back = direction == gpui::NavigationDirection::Back;
                 if back && SettingsStore::global(cx).read(cx).settings.mouse_back_in_tab {
-                    if this.page_focus(cx).is_none() {
+                    // Home and Recycle Bin are history entries too. Use the same jump there
+                    // so Forward can retrace every step in the window timeline.
+                    if this.active_view().read(cx).page().is_some() || this.page_focus(cx).is_none() {
                         cx.stop_propagation();
                         this.active_view().update(cx, |e, cx| e.mouse_back_in_tab(cx));
                     }

@@ -261,8 +261,10 @@ fn the_default_icon_size_reaches_folders_without_a_remembered_view(cx: &mut Test
 #[gpui::test]
 fn the_default_size_reaches_picture_folders_and_leaves_sizes_picked(cx: &mut TestAppContext) {
     use crate::explorer::IconSize;
+    // Mixed media still uses automatic Icons rather than the picture-only Photo wall.
     let pictures: Vec<Entry> = (0..6)
         .map(|i| file(&format!("IMG_{i:04}.jpg"), 10))
+        .chain([file("clip.mp4", 10)])
         .collect();
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\photos", pictures);
@@ -840,7 +842,7 @@ fn a_checked_folder_wins_over_downloads_and_picture_folders(cx: &mut TestAppCont
         visit(cx),
         [
             (ViewMode::Details, (SortColumn::Modified, false)),
-            (ViewMode::Icons, (SortColumn::Name, true)),
+            (ViewMode::Photos, (SortColumn::Name, true)),
         ]
     );
     go(&view, cx, r"C:\Users\me");
