@@ -787,6 +787,32 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["settings.network_thumbnails_words"])
     .holds(on_off!(network_thumbnails)),
     Row::new(
+        (P::Browsing, G::Shown, 61),
+        "folder-pictures",
+        "settings.folder_pictures",
+        files::folder_pictures,
+    )
+    .words(&["folder icon", "photo wall", "prints"])
+    .holds(on_off!(folder_pictures)),
+    Row::new(
+        (P::Browsing, G::Shown, 62),
+        "folder-picture-size",
+        "settings.folder_picture_size",
+        files::folder_picture_size,
+    )
+    .when(|p| p.s.folder_pictures)
+    .sub()
+    .holds(plain!(folder_picture_size, |s| Cow::Owned(format!("{:.2}", s.folder_picture_size)))),
+    Row::new(
+        (P::Browsing, G::Shown, 63),
+        "folder-picture-spread",
+        "settings.folder_picture_spread",
+        files::folder_picture_spread,
+    )
+    .when(|p| p.s.folder_pictures)
+    .sub()
+    .holds(plain!(folder_picture_spread, |s| Cow::Owned(format!("{:.2}", s.folder_picture_spread)))),
+    Row::new(
         (P::Browsing, G::Shown, 65),
         "status-marks",
         "settings.status_marks",

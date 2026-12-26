@@ -1253,6 +1253,13 @@ pub(crate) struct Settings {
     pub(crate) show_extensions: bool,
     /// Thumbnails for images in grid view; type icons when off.
     pub(crate) show_thumbnails: bool,
+    /// The folder's pictures on its icon in the icons view and in the photo wall's folder tiles.
+    pub(crate) folder_pictures: bool,
+    /// How large the prints on a folder's icon are: 0.5 to 1.25 of the tuck they are drawn at.
+    pub(crate) folder_picture_size: f32,
+    /// How far the print behind the first is laid out: 0 right behind it, 1 the tuck's own offset,
+    /// up to 2 of it, so more of the pictures lying behind shows.
+    pub(crate) folder_picture_spread: f32,
     /// Thumbnails on network locations too (shares and mapped drives; never SFTP, WebDAV, FTP or
     /// phones). Reads the files from the server, through the network lane (`media.rs`). On by
     /// default since settings version 4 ([`Settings::migrate_to_4`] switched it on once for older
@@ -1591,6 +1598,9 @@ impl Default for Settings {
             start_workspace: None,
             show_extensions: true,
             show_thumbnails: true,
+            folder_pictures: true,
+            folder_picture_size: 1.,
+            folder_picture_spread: 1.,
             network_thumbnails: true,
             status_marks: true,
             tags: Vec::new(),

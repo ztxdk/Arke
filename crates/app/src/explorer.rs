@@ -1414,6 +1414,8 @@ pub(crate) struct DisplayPrefs {
     pub(crate) group: groups::Grouping,
     /// Show thumbnails in the grid (settings).
     pub(crate) show_thumbnails: bool,
+    /// The folder's pictures on its icon and in the photo wall's folder tiles (settings).
+    pub(crate) folder_pictures: bool,
     /// Read images and exe icons on network locations too (settings, off by default).
     pub(crate) network_thumbnails: bool,
     /// Mark what Git, Subversion and other programs say of an item (settings).
@@ -1444,6 +1446,7 @@ impl DisplayPrefs {
             status_chip: settings.status_chip,
             group: settings.default_grouping(),
             show_thumbnails: settings.show_thumbnails,
+            folder_pictures: settings.folder_pictures,
             network_thumbnails: settings.network_thumbnails,
             status_marks: settings.status_marks,
             place_names: settings.place_names.clone(),
@@ -1467,6 +1470,7 @@ impl DisplayPrefs {
         self.show_checkboxes = settings.show_checkboxes;
         self.status_chip = settings.status_chip;
         self.show_thumbnails = settings.show_thumbnails;
+        self.folder_pictures = settings.folder_pictures;
         self.network_thumbnails = settings.network_thumbnails;
         self.status_marks = settings.status_marks;
         if self.place_names != settings.place_names {
@@ -1868,6 +1872,10 @@ impl Explorer {
                 self.preview_cue.fire();
             }
             self.display.follow(settings);
+            crate::media::set_picture_layout(arke_core::folder_pictures::PrintLayout {
+                scale: settings.folder_picture_size,
+                spread: settings.folder_picture_spread,
+            });
             self.tree_setting(settings.details_tree);
             (
                 crate::layout::Bar::of(settings),

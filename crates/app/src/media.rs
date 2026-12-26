@@ -544,8 +544,31 @@ const DEVICE_PX: u32 = 384;
 /// its picture is kept under in the thumbnail cache: raised when the layout changes, so a picture
 /// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
 /// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185); 3
-/// has images only Windows decodes, where that type was shown (#2868).
-const FOLDER_PICTURES_LAYOUT: u64 = 3;
+/// has images only Windows decodes, where that type was shown (#2868); 4 makes the prints bigger,
+/// filling more of the folder's icon; 5 draws them over the front flap, the front one filling it;
+/// 6 gives them a thin dark edge.
+const FOLDER_PICTURES_LAYOUT: u64 = 6;
+
+/// The print layout the settings ask for (size and spread), read by the loader and the cache key:
+/// the settings write it when they change, and the key carries it, so a picture kept under an
+/// older one isn't shown again.
+static PICTURE_LAYOUT: std::sync::Mutex<arke_core::folder_pictures::PrintLayout> =
+    std::sync::Mutex::new(arke_core::folder_pictures::PrintLayout {
+        scale: 1.,
+        spread: 1.,
+    });
+
+/// Sets the print layout the settings ask for.
+pub(crate) fn set_picture_layout(layout: arke_core::folder_pictures::PrintLayout) {
+    if let Ok(mut held) = PICTURE_LAYOUT.lock() {
+        *held = layout;
+    }
+}
+
+/// The print layout in use.
+fn picture_layout() -> arke_core::folder_pictures::PrintLayout {
+    PICTURE_LAYOUT.lock().map(|held| *held).unwrap_or_default()
+}
 
 /// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
 /// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
@@ -894,8 +917,13 @@ impl MediaKey {
             modified: self.modified,
             size: match self.kind {
                 // A folder's pictures are kept by the layout of their prints too, so a new one
-                // doesn't show a picture kept on disk in the old one.
-                MediaKind::FolderPictures => FOLDER_PICTURES_LAYOUT,
+                // doesn't show a picture kept on disk in the old one: the size and spread the
+                // settings ask for go in above the layout's own number.
+                MediaKind::FolderPictures => {
+                    let layout = picture_layout();
+                    let q = |v: f32| (v * 20.).round() as u64;
+                    FOLDER_PICTURES_LAYOUT | (q(layout.scale) << 8) | (q(layout.spread) << 24)
+                }
                 MediaKind::Video if !is_clip(&self.path) => self.size | PROVIDER_PICTURE,
                 _ => self.size,
             },
@@ -1175,71 +1203,88 @@ fn folder_pictures(
 ) -> Option<Thumbnail> {
     #[cfg(test)]
     FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
-    let listing = fs.read_dir(dir).ok()?;
-    let mut photos = Vec::new();
-    let inside = arke_core::folder_pictures::Inside::of(listing);
-    if inside.empty {
-        return Some(arke_core::folder_pictures::compose_empty(px));
-    }
-    let tried = inside.pictures.len();
-    for entry in &inside.pictures {
-        if photos.len() == arke_core::folder_pictures::MAX_PICTURES {
-            break;
-        }
-        let path = dir.join(&*entry.name);
-        let by_windows = arke_core::folder_pictures::made_by_windows(entry);
-        let key = MediaKey {
-            path: path.clone(),
-            modified: entry.modified,
-            size: entry.size,
-            kind: if by_windows {
-                MediaKind::Video
-            } else {
-                MediaKind::Thumbnail
-            },
-            px,
-        };
-        let photo = thumb_cache().load(&key.thumb_key(), || {
-            if by_windows {
-                // None when the host can't be asked or Windows has no picture: the next one is
-                // taken instead.
-                return match shell.video_thumbnail(&path, px.max(1)) {
-                    Ok(frame) => frame,
-                    Err(e) => {
-                        log::info!("folder picture: none of {}: {e}", path.display());
-                        None
-                    }
+    // The picked pictures are kept per folder and size, so changing the print layout (the size and
+    // spread sliders) only re-runs the cheap compose instead of reading the folder and its
+    // thumbnails again.
+    let cached = PICKED.lock().ok().and_then(|held| held.get(&(dir.to_path_buf(), px)).cloned());
+    let mut typed: Option<arke_core::entry::Entry> = None;
+    let photos = match cached {
+        Some(photos) => photos,
+        None => {
+            let listing = fs.read_dir(dir).ok()?;
+            let mut photos = Vec::new();
+            let inside = arke_core::folder_pictures::Inside::of(listing);
+            if inside.empty {
+                return Some(arke_core::folder_pictures::compose_empty(px));
+            }
+            let tried = inside.pictures.len();
+            for entry in &inside.pictures {
+                if photos.len() == arke_core::folder_pictures::MAX_PICTURES {
+                    break;
+                }
+                let path = dir.join(&*entry.name);
+                let by_windows = arke_core::folder_pictures::made_by_windows(entry);
+                let key = MediaKey {
+                    path: path.clone(),
+                    modified: entry.modified,
+                    size: entry.size,
+                    kind: if by_windows {
+                        MediaKind::Video
+                    } else {
+                        MediaKind::Thumbnail
+                    },
+                    px,
                 };
+                let photo = thumb_cache().load(&key.thumb_key(), || {
+                    if by_windows {
+                        // None when the host can't be asked or Windows has no picture: the next one
+                        // is taken instead.
+                        return match shell.video_thumbnail(&path, px.max(1)) {
+                            Ok(frame) => frame,
+                            Err(e) => {
+                                log::info!("folder picture: none of {}: {e}", path.display());
+                                None
+                            }
+                        };
+                    }
+                    if arke_core::raw::is_raw_extension(entry.extension()) {
+                        return arke_core::thumbs::raw_thumbnail(fs, &path, px.max(1));
+                    }
+                    let turn = turns.turn(&path);
+                    // Only folders on local disks show their pictures: read whole, in one go.
+                    picture_thumbnail(fs, &path, px.max(1), turn.as_deref(), None)
+                        .ok()?
+                        .ok()
+                });
+                photos.extend(photo);
             }
-            if arke_core::raw::is_raw_extension(entry.extension()) {
-                return arke_core::thumbs::raw_thumbnail(fs, &path, px.max(1));
+            if let Ok(mut held) = PICKED.lock() {
+                held.insert((dir.to_path_buf(), px), photos.clone());
             }
-            let turn = turns.turn(&path);
-            // Only folders on local disks show their pictures: read whole, in one go.
-            picture_thumbnail(fs, &path, px.max(1), turn.as_deref(), None)
-                .ok()?
-                .ok()
-        });
-        photos.extend(photo);
-    }
-    // A folder that holds pictures or videos but shows none has their type's icon (#2185): say
-    // once which folder it was, so the log tells a missing frame from a folder without any.
-    if tried > 0 && photos.is_empty() && FOLDER_PICTURES_LOGGED.first(&dir.to_string_lossy()) {
-        log::info!(
-            "folder picture: {} holds {tried} picture or video file(s) but none gave an image, \
-             so it shows their type",
-            dir.display()
-        );
-    }
-    arke_core::folder_pictures::compose(&photos, px).or_else(|| {
+            typed = inside.typed().cloned();
+            if tried > 0 && photos.is_empty() && FOLDER_PICTURES_LOGGED.first(&dir.to_string_lossy()) {
+                log::info!(
+                    "folder picture: {} holds {tried} picture or video file(s) but none gave an image, \
+                     so it shows their type",
+                    dir.display()
+                );
+            }
+            photos
+        }
+    };
+    arke_core::folder_pictures::compose(&photos, px, &picture_layout()).or_else(|| {
         let side = arke_core::folder_pictures::type_side(px)?;
-        let icon = crate::file_icons::drawn_type(inside.typed()?, side, svg)?;
+        let icon = crate::file_icons::drawn_type(typed.as_ref()?, side, svg)?;
         arke_core::folder_pictures::compose_type(&icon, px)
     })
 }
 
 /// Folders [`folder_pictures`] logged as holding pictures or videos yet showing none this run.
 static FOLDER_PICTURES_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
+
+/// The pictures picked for a folder at a size, kept so a print-layout change only re-composes.
+static PICKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u32), Vec<arke_core::thumbs::Thumbnail>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
 /// The default apps' icons read this run, by extension and the size asked (#280), for the system
 /// icon loader alone: a badge evicted with the decoded pictures and wanted again is taken from
@@ -1852,12 +1897,12 @@ impl MediaStore {
             let shell = Arc::clone(&services.shell);
             let turns = Arc::clone(&turns);
             let tx = tx.clone();
-            // Two at a time, and only the folders on screen and a page around them: the queue
+            // Several at a time, and only the folders on screen and a page around them: the queue
             // forgets the rest when a view scrolls on, so a folder of thousands of subfolders is
             // never read all at once. One that holds nothing to show is remembered (until it
             // changes) and keeps the plain folder icon, which is what it shows until then.
             let svg = cx.svg_renderer();
-            Loader::new("folder-pictures", 2, move |key: &MediaKey| {
+            Loader::new("folder-pictures", 8, move |key: &MediaKey| {
                 let thumb = thumb_cache().load(&key.thumb_key(), || {
                     let (fs, shell) = (fs.as_ref(), shell.as_ref());
                     folder_pictures(fs, shell, &svg, &turns, &key.path, key.px)

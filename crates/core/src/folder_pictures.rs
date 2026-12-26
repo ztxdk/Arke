@@ -138,35 +138,88 @@ pub fn made_by_windows(entry: &Entry) -> bool {
 }
 
 /// A print's place on the folder icon, in sixteenths of its side: left, top, right, bottom. The
-/// folder's front flap (see `folder-lg-front.svg`) starts at 6.3, so the top of a print shows
-/// above it; the rest is under the flap. The folder's back spans 1.5 to 14.5 across and starts at
-/// 2.3 (its tab), so the prints stay within its sides and rise a little above its top, as papers
-/// tucked into a folder do: large enough to make out what they show (#1001).
+/// prints are drawn over the folder's front flap (see `folder-lg-front.svg`, starting at 6.3), so
+/// the front one shows down to the folder's bottom (14) while the one behind stops at the flap's
+/// top, tucked under it. The folder's back spans 1.5 to 14.5 across and starts at 2.3 (its tab), so
+/// the prints stay within its sides and rise a little above its top: large enough to fill the icon
+/// (#1001).
 type Slot = [f32; 4];
 
-/// One picture, centered, with the folder's back showing at its sides.
-const ONE: [Slot; 1] = [[3.0, 1.6, 13.0, 10.2]];
-/// Two pictures: the first in front and to the right, the second behind and to the left.
-const TWO: [Slot; 2] = [[5.1, 2.0, 13.9, 10.6], [2.1, 1.2, 10.9, 9.8]];
+/// How the prints are placed, from the settings: `scale` shrinks or grows each print about its own
+/// centre, `spread` how far the print behind is laid out from the one in front (1 the tuck they
+/// are drawn at by default, 0 right behind it).
+#[derive(Clone, Copy, PartialEq)]
+pub struct PrintLayout {
+    pub scale: f32,
+    pub spread: f32,
+}
 
-/// The white edge of a print and the rounding of its corners, in sixteenths of the icon's side.
-const EDGE: f32 = 0.25;
+impl Default for PrintLayout {
+    fn default() -> Self {
+        Self {
+            scale: 1.,
+            spread: 1.,
+        }
+    }
+}
+
+/// The prints at scale 1 and spread 1, the tuck they are drawn at by default.
+const ONE: [Slot; 1] = [[1.7, 0.6, 14.3, 14.0]];
+const TWO: [Slot; 2] = [[4.5, 0.8, 14.3, 14.0], [1.7, 0.4, 9.7, 6.3]];
+
+/// How far the print behind is laid out from the one in front at spread 1, and how much of that
+/// the spread setting moves: left and up, the tuck's own offset.
+const TUCK: [f32; 2] = [-2.8, -0.4];
+
+/// `slot` grown or shrunk about its centre by `scale`, kept inside the icon.
+fn scaled(slot: &Slot, scale: f32) -> Slot {
+    let [l, t, r, b] = *slot;
+    let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
+    let (w, h) = ((r - l) * scale / 2., (b - t) * scale / 2.);
+    let clamp = |v: f32| v.clamp(0.2, 15.8);
+    [clamp(cx - w), clamp(cy - h), clamp(cx + w), clamp(cy + h)]
+}
+
+/// The prints `layout` places: one centered print for a single picture, the tuck for two.
+fn prints(layout: &PrintLayout, many: bool) -> Vec<Slot> {
+    if many {
+        if layout.scale == 1. && layout.spread == 1. {
+            return TWO.to_vec();
+        }
+        let front = scaled(&TWO[0], layout.scale);
+        let mut back = scaled(&TWO[1], layout.scale);
+        let (dx, dy) = (TUCK[0] * (layout.spread - 1.), TUCK[1] * (layout.spread - 1.));
+        back[0] += dx;
+        back[1] += dy;
+        // Keep the back print on the canvas after the spread's push, so its rounded corners and
+        // edge aren't clipped off the side.
+        let clamp = |v: f32| v.clamp(0.2, 15.8);
+        back[0] = clamp(back[0]);
+        back[1] = clamp(back[1]);
+        vec![front, back]
+    } else {
+        vec![scaled(&ONE[0], layout.scale)]
+    }
+}
+
+/// The dark edge of a print and the rounding of its corners, in sixteenths of the icon's side.
+const EDGE: f32 = 0.15;
 const CORNER: f32 = 0.7;
-const PAPER: [f32; 3] = [250., 250., 250.];
+const PAPER: [f32; 3] = [42., 42., 42.];
 
 /// The folder's pictures as two prints (one if there is one picture) on a transparent square of
 /// `side` pixels, to be drawn between a folder icon's back and its front. `None` for no pictures.
 /// The first picture is the one in front.
-pub fn compose(photos: &[Thumbnail], side: u32) -> Option<Thumbnail> {
+pub fn compose(photos: &[Thumbnail], side: u32, layout: &PrintLayout) -> Option<Thumbnail> {
     let photos = &photos[..photos.len().min(MAX_PICTURES)];
     if photos.is_empty() || side < 16 {
         return None;
     }
-    let slots: &[Slot] = if photos.len() == 1 { &ONE } else { &TWO };
+    let slots = prints(layout, photos.len() == 2);
     let side_px = side as usize;
     let mut canvas = vec![0f32; side_px * side_px * 4];
     // The first picture is on top, so the last one is laid down first.
-    for (photo, slot) in photos.iter().zip(slots).rev() {
+    for (photo, slot) in photos.iter().zip(&slots).rev() {
         if let Some(print) = Placed::new(slot, side) {
             print.draw(photo, &mut canvas, side_px);
         }
@@ -505,7 +558,7 @@ mod tests {
     fn prints_are_drawn_on_a_see_through_square() {
         let blue = solid(30, 40, [0, 0, 200]);
         let red = solid(40, 30, [200, 0, 0]);
-        let icon = compose(&[blue, red], 96).expect("two pictures");
+        let icon = compose(&[blue, red], 96, &PrintLayout::default()).expect("two pictures");
         assert_eq!((icon.width, icon.height), (96, 96));
         assert_eq!(icon.rgba.len(), 96 * 96 * 4);
         assert_eq!(alpha_at(&icon, 0, 0), 0, "the corner is empty");
@@ -527,12 +580,12 @@ mod tests {
 
     #[test]
     fn one_picture_is_centered_and_none_gives_nothing() {
-        assert!(compose(&[], 96).is_none());
+        assert!(compose(&[], 96, &PrintLayout::default()).is_none());
         assert!(
-            compose(&[solid(8, 8, [0; 3])], 8).is_none(),
+            compose(&[solid(8, 8, [0; 3])], 8, &PrintLayout::default()).is_none(),
             "too small to draw"
         );
-        let icon = compose(&[solid(64, 64, [10, 120, 10])], 96).expect("one picture");
+        let icon = compose(&[solid(64, 64, [10, 120, 10])], 96, &PrintLayout::default()).expect("one picture");
         assert_eq!(alpha_at(&icon, 48, 30), 255);
         assert_eq!(alpha_at(&icon, 4, 30), 0);
         assert_eq!(alpha_at(&icon, 92, 30), 0);
@@ -545,7 +598,7 @@ mod tests {
             height: 4,
             rgba: vec![0; 3],
         };
-        let icon = compose(&[broken, solid(16, 16, [1, 2, 3])], 96).expect("the other one");
+        let icon = compose(&[broken, solid(16, 16, [1, 2, 3])], 96, &PrintLayout::default()).expect("the other one");
         assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
     }
 }

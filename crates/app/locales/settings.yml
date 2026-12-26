@@ -3929,6 +3929,14 @@ settings.show_extensions:
   uk: Показувати розширення імен файлів
   sk: Zobraziť prípony názvov súborov
   cs: Zobrazit přípony názvů souborů
+settings.folder_pictures:
+  en: Folder pictures
+settings.folder_pictures_desc:
+  en: Show pictures on folder icons and photo wall tiles
+settings.folder_picture_size:
+  en: Picture size
+settings.folder_picture_spread:
+  en: Back picture spread
 settings.show_thumbnails:
   en: "Show thumbnails"
   zh-TW: "顯示縮圖"

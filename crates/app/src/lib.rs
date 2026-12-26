@@ -811,6 +811,10 @@ fn app_main(mut args: Args) {
             // How pinned Windows commands looked, for the first menu (#278), and what the menus
             // had.
             let settings = &settings::SettingsStore::global(cx).read(cx).settings;
+            media::set_picture_layout(arke_core::folder_pictures::PrintLayout {
+                scale: settings.folder_picture_size,
+                spread: settings.folder_picture_spread,
+            });
             let own = custom_commands::keys(&settings.commands).into_iter();
             let mut pinned = settings.menu_pinned.clone();
             pinned.extend(own.map(str::to_owned));

@@ -241,7 +241,7 @@ impl Explorer {
             .filter_map(|&ix| entries.get(ix).map(|e| Arc::clone(&e.name)))
             .collect();
         let flash = self.copy_flash_flags(&names, cx);
-        let images = self.photo_media(&entries, laid, shown, ahead, cx);
+        let (images, folder_pictures) = self.photo_media(&entries, laid, shown, ahead, cx);
         // Items with no header to read (videos, documents) take their thumbnail's shape.
         let scale = self.measured.ui_scale;
         let icon = tile_icon(laid.wall.col_w);
@@ -292,7 +292,16 @@ impl Explorer {
                 // Sliding from where it was, or fading in, after a few pictures came or went.
                 let ((dx, dy), fade) = moves.at(&entry.name, now);
                 let tile = self
-                    .photo_tile(ix, entry, &decor, state, icon, rename, cx)
+                    .photo_tile(
+                        ix,
+                        entry,
+                        &decor,
+                        state,
+                        icon,
+                        rename,
+                        folder_pictures.get(k).and_then(|p| p.clone()),
+                        cx,
+                    )
                     .left(px(cell.x + dx))
                     .top(px(cell.y - top + dy))
                     .w(px(cell.w))
@@ -365,7 +374,8 @@ impl Explorer {
             .collect()
     }
 
-    /// One tile, not placed yet.
+    /// One tile, not placed yet. `folder_picture` is a folder's square of prints, over which its
+    /// icon sits at the bottom of the tile, as the icons view tucks pictures into a folder.
     fn photo_tile(
         &self,
         ix: usize,
@@ -374,6 +384,7 @@ impl Explorer {
         state: TileState,
         icon: Pixels,
         rename: Option<Rename>,
+        folder_picture: Option<Arc<RenderImage>>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let group = Self::check_group(ix);
@@ -406,12 +417,45 @@ impl Explorer {
                 };
                 icon_body(decor.visual(entry, own, icon, scale), name_room())
             }
+            None if folder_picture.is_some() => {
+                // A folder's pictures fill the tile, its icon smaller over their bottom edge, so
+                // the tile reads as a folder at a glance even when the pictures are small.
+                let picture = Arc::clone(folder_picture.as_ref().expect("checked above"));
+                let small = px(f32::from(icon) * 0.6);
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .relative()
+                            .overflow_hidden()
+                            .child(
+                                tile_picture(picture, state.size).object_fit(ObjectFit::Contain),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .bottom_0()
+                                    .left_0()
+                                    .right_0()
+                                    .pb(theme::s_20())
+                                    .flex()
+                                    .justify_center()
+                                    .child(decor.visual(entry, small, icon, scale)),
+                            ),
+                    )
+                    .into_any_element()
+            }
             None => icon_body(decor.visual(entry, icon, icon, scale), theme::s_20()),
         };
         let arrow = picture.and_then(|_| decor.arrow_on_picture(icon));
         // A picture's name shows when hovered (or always while it is renamed); anything else's
         // under its icon.
         let renaming = rename.is_some();
+        let outlined = !renaming && !pictured && folder_picture.is_some() && !decor.shows_own_icon();
         let caption = match rename {
             Some(rename) => Some(
                 div()
@@ -431,8 +475,19 @@ impl Explorer {
                     .into_any_element(),
             ),
             None if pictured => Some(hover_name(decor.name_on_picture(), &group)),
+            None if outlined => Some(
+                caption_position(1, px(0.), px(0.))
+                    .debug_selector(|| "photo-name".to_owned())
+                    .text_color(gpui::rgb(0xffffff))
+                    .child(decor.name_on_picture())
+                    .into_any_element(),
+            ),
             None => {
-                let lines = if decor.shows_own_icon() { 1 } else { 2 };
+                let lines = if decor.shows_own_icon() || folder_picture.is_some() {
+                    1
+                } else {
+                    2
+                };
                 Some(tile_name(decor.name_text(), lines))
             }
         };
@@ -470,6 +525,7 @@ impl Explorer {
                         s.border_color(theme::signal())
                     }),
             )
+            .when(outlined, |tile| tile.children(folder_name_outline(decor.name())))
             .children(caption)
             .children(play)
             // Last: GPUI paints in order, so they cover the picture (#746).
@@ -489,7 +545,9 @@ impl Explorer {
     }
 
     /// Thumbnails (or icons) of the items `shown`, once loaded; `ahead` (a screen on either side)
-    /// are asked for after them. Each picture is decoded at the size its tile is drawn at.
+    /// are asked for after them. Each picture is decoded at the size its tile is drawn at. With the
+    /// folders' pictures too, the square of their prints the icons view composes (#324), for the
+    /// tiles to show over their icon.
     fn photo_media(
         &mut self,
         entries: &[Entry],
@@ -497,14 +555,14 @@ impl Explorer {
         shown: &[usize],
         ahead: &[usize],
         cx: &mut Context<Self>,
-    ) -> Vec<Option<ItemPicture>> {
+    ) -> (Vec<Option<ItemPicture>>, Vec<Option<Arc<RenderImage>>>) {
         if let (Some(&lo), Some(&hi)) = (shown.first(), shown.last()) {
             self.folder_sizes_shown(entries, lo..hi + 1, cx);
             self.cloud_items_shown(entries, lo..hi + 1, cx);
             self.marked_items_shown(entries, lo..hi + 1, cx);
         }
         let Some(dir) = self.current_path().map(Path::to_path_buf) else {
-            return vec![None; shown.len()];
+            return (vec![None; shown.len()], Vec::new());
         };
         // Elsewhere (network shares) only type icons: they read no file.
         let allowed = self.media_ok(&dir, cx);
@@ -547,6 +605,16 @@ impl Explorer {
             key.map(|key| key.with_icon_sizes(icon_px, own_px(ix)))
         };
         let keys: Vec<Option<MediaKey>> = shown.iter().map(|&ix| key(ix)).collect();
+        // A folder's tile shows its pictures over its icon, as the icons view does (#324).
+        let folder_pics = self.display.folder_pictures;
+        let folder_key = |ix: usize| -> Option<MediaKey> {
+            let entry = entries.get(ix)?;
+            folder_pics
+                .then(|| entry.is_dir_like())?
+                .then(|| px_of(ix))?
+                .and_then(|px| MediaKey::folder_pictures(&dir, entry, px))
+        };
+        let folder_keys: Vec<Option<MediaKey>> = shown.iter().map(|&ix| folder_key(ix)).collect();
         // A picture renamed in place shows its old name's thumbnail until its own is loaded.
         let was: Vec<Option<MediaKey>> = {
             let renamed = self.photos.renamed.borrow();
@@ -562,19 +630,30 @@ impl Explorer {
             .iter()
             .flatten()
             .cloned()
+            .chain(folder_keys.iter().flatten().cloned())
             .chain(ahead.iter().filter_map(|&ix| key(ix)))
             .collect();
         let view = cx.entity_id();
         self.media.update(cx, |m, cx| m.want(view, wanted, cx));
         let media = self.media.read(cx);
-        keys.iter()
+        let pictures = keys
+            .iter()
             .zip(&was)
             .map(|(k, was)| {
                 k.as_ref()
                     .and_then(|k| media.picture(k))
                     .or_else(|| was.as_ref().and_then(|w| media.picture(w)))
             })
-            .collect()
+            .collect();
+        let folders = folder_keys
+            .iter()
+            .map(|k| {
+                k.as_ref()
+                    .and_then(|k| media.picture(k))
+                    .map(|picture| picture.image)
+            })
+            .collect();
+        (pictures, folders)
     }
 
     /// The timeline bar: the period at the top of the screen, a button opening the jump list (the
@@ -862,18 +941,36 @@ fn hover_name(name: NameText, group: &SharedString) -> AnyElement {
         .into_any_element()
 }
 
-/// A folder's, a document's or a program's name, under its icon, on at most `lines`.
-fn tile_name(name: NameText, lines: usize) -> AnyElement {
+/// Offset the black copies without changing the width, so even the ellipsis lines up.
+fn folder_name_outline(text: SharedString) -> [gpui::Div; 8] {
+    let edge = theme::scaled_px(1.);
+    let offsets = [
+        (-1., 0.), (1., 0.), (0., -1.), (0., 1.),
+        (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7),
+    ];
+    offsets.map(|(x, y)| {
+        caption_position(1, edge * x, edge * y)
+            .text_color(gpui::rgb(0))
+            .child(text.clone())
+    })
+}
+
+fn caption_position(lines: usize, dx: Pixels, dy: Pixels) -> gpui::Div {
     div()
-        .debug_selector(|| "photo-name".to_owned())
         .absolute()
-        .left(theme::s_6())
-        .right(theme::s_6())
-        .bottom(theme::s_6())
+        .left(theme::s_6() + dx)
+        .right(theme::s_6() - dx)
+        .bottom(theme::s_6() - dy)
         .text_center()
         .line_clamp(lines)
         .text_ellipsis()
         .text_size(theme::fs_12())
+}
+
+/// A folder's, a document's or a program's name, under its icon, on at most `lines`.
+fn tile_name(name: NameText, lines: usize) -> AnyElement {
+    caption_position(lines, px(0.), px(0.))
+        .debug_selector(|| "photo-name".to_owned())
         .child(name)
         .into_any_element()
 }

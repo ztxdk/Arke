@@ -7,14 +7,17 @@
 //! preview programs (Integration). The page's own state here is those programs' command lines.
 
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::rc::Rc;
 
-use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, prelude::*};
+use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::rows::{
     card, choice, command_field, set, sub_row, sub_row_with, switch, text_button, two_controls,
 };
 use super::{Page, SettingsPanel};
+use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
 use crate::settings::{NavScope, Settings, SettingsStore};
@@ -140,6 +143,90 @@ fn thumbnail_controls(s: &Settings, cx: &mut Context<SettingsPanel>) -> AnyEleme
         cx.listener(|_, _: &ClickEvent, _, cx| SettingsPanel::clear_thumbnail_cache(cx)),
     );
     two_controls(clear, theme::s_12(), toggle)
+}
+
+on_off_row!(
+    folder_pictures,
+    Icon::Folder,
+    t!("settings.folder_pictures"),
+    Some(t!("settings.folder_pictures_desc")),
+    "folder-pictures",
+    folder_pictures
+);
+
+pub(super) fn folder_picture_size(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    picture_slider(
+        "folder-picture-size",
+        t!("settings.folder_picture_size"),
+        p.s.folder_picture_size,
+        0.4,
+        1.6,
+        &p.panel.slider_drags,
+        |st, v| st.folder_picture_size = v,
+    )
+}
+
+pub(super) fn folder_picture_spread(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    picture_slider(
+        "folder-picture-spread",
+        t!("settings.folder_picture_spread"),
+        p.s.folder_picture_spread,
+        0.,
+        3.,
+        &p.panel.slider_drags,
+        |st, v| st.folder_picture_spread = v,
+    )
+}
+
+/// One slider over a setting between `lo` and `hi`, its words beside it; every move writes the
+/// print layout the media cache keys its pictures by. Its drag cell is its own by `id`, so a drag
+/// on one slider doesn't move another on the same page.
+fn picture_slider(
+    id: &'static str,
+    title: std::borrow::Cow<'static, str>,
+    value: f32,
+    lo: f32,
+    hi: f32,
+    drags: &std::rc::Rc<std::cell::RefCell<std::collections::HashMap<&'static str, Rc<Cell<bool>>>>>,
+    set: fn(&mut Settings, f32),
+) -> AnyElement {
+    let mut drags = drags.borrow_mut();
+    let drag = drags
+        .entry(id)
+        .or_insert_with(|| Rc::new(Cell::new(false)))
+        .clone();
+    drop(drags);
+    let track = crate::slider::slider(
+        ((value - lo) / (hi - lo)).clamp(0., 1.),
+        drag,
+        Rc::new(move |fraction: f32, _: &mut Window, cx: &mut gpui::App| {
+            let value = lo + (hi - lo) * fraction;
+            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| set(st, value), cx));
+            let layout = {
+                let s = SettingsStore::global(cx).read(cx);
+                arke_core::folder_pictures::PrintLayout {
+                    scale: s.settings.folder_picture_size,
+                    spread: s.settings.folder_picture_spread,
+                }
+            };
+            crate::media::set_picture_layout(layout);
+        }),
+    )
+    .w(theme::scaled_px(160.))
+    .max_w_full();
+    let slider = div()
+        .id(id)
+        .debug_selector(|| id.to_owned())
+        .a11y(gpui::Role::Slider, title.to_string())
+        .child(track);
+    let number = div()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
+        .w(theme::scaled_px(40.))
+        .text_right()
+        .whitespace_nowrap()
+        .child(format!("{value:.2}"));
+    sub_row(title, two_controls(slider, theme::s_12(), number))
 }
 
 // Browsing › Clicking and navigating.

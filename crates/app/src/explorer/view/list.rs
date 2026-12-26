@@ -682,6 +682,7 @@ impl Explorer {
         // Known folders (Desktop, Downloads...) show their own icon instead (#915). Those found by
         // their desktop.ini are marked folders, which show none anyway.
         let known = folder_px.map(|_| KnownHere::new(&dir, &self.known));
+        let pics = self.display.folder_pictures;
         // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels: a
         // program's or a shortcut's own as big as a thumbnail (#2315).
         let (icon, own) = if thumbnails {
@@ -708,7 +709,9 @@ impl Explorer {
                     leads_to.clone()
                 } else if allowed {
                     folder_px
-                        .filter(|_| known.as_ref().is_none_or(|here| here.of(e).is_none()))
+                        .filter(|_| {
+                            pics && known.as_ref().is_none_or(|here| here.of(e).is_none())
+                        })
                         .and_then(|px| MediaKey::folder_pictures(&dir, e, px))
                         .or_else(|| MediaKey::sized(&dir, e, thumb_px))
                 } else {
